@@ -1,5 +1,13 @@
 # OMC3 Changelog
 
+#### 2026-11-04 - v0.29.2 - _mlegarre_
+
+- Changed `resync_bpms`:
+    - Turn offsets are fitted to the phase error within a new `tolerance` parameter. Unexplained BPMs are left as is, BPMs not in the optics are dropped.
+    - Shifted turns are cropped instead of zero-padded, and all bunches are resynchronised.
+    - Without `planes`, the plane with the smallest median phase error bar is used.
+    - `ring` is replaced by `beam_direction`, the script is not SuperKEKB specific anymore.
+
 #### 2026-10-29 - v0.29.1 - _mlegarre_
 
 - Fixed:
