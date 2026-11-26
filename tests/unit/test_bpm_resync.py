@@ -99,6 +99,13 @@ def test_turn_offsets(dphase, offset, unexplained):
     assert mask.tolist() == [unexplained]
 
 
+def test_turn_offsets_no_offset_fits_better():
+    # At Q = 0.575 two turns are 0.15 in phase: 0.055 is closer to the model than to two turns
+    offsets, unexplained = resync.turn_offsets(np.array([0.055]), 0.575)
+    assert offsets.tolist() == [0]
+    assert unexplained.tolist() == [True]
+
+
 def test_turn_offsets_tolerance():
     offsets, unexplained = resync.turn_offsets(np.array([0.04, 0.47]), QX, tolerance=0.01)
     assert offsets.tolist() == [0, 1]

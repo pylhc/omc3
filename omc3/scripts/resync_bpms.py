@@ -10,8 +10,8 @@ This requires a frequency and an optics analysis of the unsynchronized turn by t
 
 Offsets of up to two turns are fitted. With a tune close to 0.5, offsets `n` and `n +/- 2` are
 only `|2Q mod 1|` apart in phase (0.06 for the HER at Qx = 0.53), so a BPM is only shifted when
-its phase is more than `tolerance` away from the model and a turn offset explains it to within
-twice that. BPMs that no offset explains are left as they are, with a warning.
+its phase is more than `tolerance` away from the model and a turn offset explains it better, to
+within twice that. BPMs that no offset explains are left as they are, with a warning.
 Running the script a second time on its own output is not a no-op for BPMs with genuine phase
 errors close to `tolerance`: run it once, on the raw data.
 
@@ -79,6 +79,7 @@ Arguments:
 - **planes** *(str)*:
     Planes to process in the order given, the first one decides for the BPMs present in several.
     Usually `X`, `Y`, `XY` or `YX`. If not given, only the plane with the smallest median phase error bar is used.
+    Use `XY` or `YX` for diagonal kicks.
 
     flags: **['--planes']**
 
@@ -86,7 +87,8 @@ Arguments:
 
 - **tolerance** *(float)*:
     Phase tolerance, in units of 2pi. A BPM whose phase is within `tolerance` of the model is
-    considered synchronized; a turn offset is accepted if it leaves less than twice that.
+    considered synchronized; a turn offset is accepted if it fits better and leaves less than
+    twice that.
 
     flags: **['--tolerance']**
 
@@ -139,9 +141,9 @@ PHASE_FILE: Final[str] = (
 DEFAULT_DATATYPE: Final = "lhc"
 
 # Turn offsets that can be fitted, the phase cannot tell larger ones apart
-TURN_OFFSETS: Final[np.ndarray] = np.array([-2, -1, 1, 2])
+TURN_OFFSETS: Final[np.ndarray] = np.array([-2, -1, 0, 1, 2])
 
-# Below the HER's 2-turn step in phase (0.06) and above its arc phase drift (~0.04)
+# Tested on SuperKEKB measurements
 DEFAULT_TOLERANCE: Final[float] = 0.05
 
 
@@ -201,14 +203,14 @@ def _get_params() -> dict:
                 for p in permutations(PLANES, r)
             ],
             "help": "Planes to process in the given order. If not given, only the plane with the "
-            "smallest median phase error bar is used.",
+            "smallest median phase error bar is used. Use `XY` or `YX` for diagonal kicks.",
         },
         tolerance={
             "type": float,
             "required": False,
             "default": DEFAULT_TOLERANCE,
             "help": "Phase tolerance in units of 2pi: BPMs within it are synchronized, "
-            "a turn offset is accepted if it leaves less than twice that.",
+            "a turn offset is accepted if it fits better and leaves less than twice that.",
         },
     )
 
@@ -225,16 +227,17 @@ def turn_offsets(
         dphase (np.ndarray): Phase errors of the BPMs, in units of 2pi.
         tune (float): Fractional tune of the plane.
         tolerance (float): Phase errors within it are synchronized BPMs, an offset is accepted
-            if it leaves less than twice that.
+            if it fits better than no offset and leaves less than twice that.
     Returns:
         The offsets, 0 for the synchronized BPMs and for those no offset explains, and a mask of
         the latter.
     """
     residuals = np.abs(ang_diff(dphase[:, None], TURN_OFFSETS * (1 - tune)))
     in_sync = np.abs(ang_interval_check(dphase)) <= tolerance
-    explained = residuals.min(axis=1) <= 2 * tolerance  # False for a NaN phase error
     offsets = TURN_OFFSETS[residuals.argmin(axis=1)]
-    return np.where(~in_sync & explained, offsets, 0), ~in_sync & ~explained
+    # False for a NaN phase error
+    shifted = ~in_sync & (offsets != 0) & (residuals.min(axis=1) <= 2 * tolerance)
+    return np.where(shifted, offsets, 0), ~in_sync & ~shifted
 
 
 def kicked_plane(optics_dir: Path) -> str:
@@ -260,8 +263,8 @@ def sync_tbt(
         optics_dir (Path): Original optics directory containing the phase advance files.
         ring (str): Ring name, either `LER` or `HER`.
         planes (str): Planes to look at in the given order, the first one decides for the BPMs
-            present in several. Defaults to the kicked plane only, see `kicked_plane`.
-        tolerance (float): Phase tolerance in units of 2pi, see `turn_offsets`.
+            present in several. Defaults to the kicked plane only, see :func:`kicked_plane`.
+        tolerance (float): Phase tolerance in units of 2pi, see :func:`turn_offsets`.
     Returns:
         tbt.TbtData: Resynchronized turn by turn data, cropped to the turns all BPMs have, for
         all bunches.
