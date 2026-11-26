@@ -123,6 +123,8 @@ from omc3.utils.iotools import PathOrStr
 if TYPE_CHECKING:
     from logging import Logger
 
+    import pandas as pd
+
 LOGGER: Logger = logging_tools.get_logger(__name__)
 
 # ----- Some very specific constants -----
@@ -298,8 +300,14 @@ def sync_tbt(
                 )
 
     # BPMs cleaned from the optics have an unknown turn offset, they cannot be kept
-    unchecked = original_tbt.matrices[0][PLANES[0]].index.difference(list(shifts))
-    if len(unchecked):
+    # The planes and bunches can have different BPMs
+    unchecked = sorted(
+        set().union(
+            *(bunch[plane].index.difference(list(shifts))
+              for bunch in original_tbt.matrices for plane in PLANES)
+        )
+    )
+    if unchecked:
         LOGGER.warning(
             f"  {len(unchecked)} BPMs are not in the optics, their turn offset cannot be checked, "
             f"dropped: {', '.join(unchecked)}"
@@ -308,14 +316,20 @@ def sync_tbt(
     # Shift the data of every bunch, and drop the turns that are not there for all BPMs
     first = max([0, *shifts.values()])
     last = original_tbt.nturns + min([0, *shifts.values()])
+
+    def sync_matrix(matrix: pd.DataFrame) -> pd.DataFrame:
+        matrix = matrix.loc[matrix.index.isin(list(shifts))]
+        for bpm in matrix.index:
+            if shifts[bpm]:
+                matrix.loc[bpm] = matrix.loc[bpm].shift(shifts[bpm])
+        return matrix.iloc[:, first:last].set_axis(range(last - first), axis=1)
+
+    # New matrices from the original ones, as several bunches can share the same object
     synced_tbt = deepcopy(original_tbt)
-    for bunch in synced_tbt.matrices:
-        for plane in PLANES:
-            matrix = bunch[plane].drop(index=unchecked)
-            for bpm, shift in shifts.items():
-                if shift:
-                    matrix.loc[bpm] = matrix.loc[bpm].shift(shift)
-            setattr(bunch, plane, matrix.iloc[:, first:last].set_axis(range(last - first), axis=1))
+    synced_tbt.matrices = [
+        tbt.TransverseData(**{plane: sync_matrix(bunch[plane]) for plane in PLANES})
+        for bunch in original_tbt.matrices
+    ]
     synced_tbt.nturns = last - first
 
     return synced_tbt

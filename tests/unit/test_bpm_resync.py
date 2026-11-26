@@ -125,6 +125,21 @@ def test_sync_tbt(tmp_path, caplog, ring):
     assert original.matrices[0].X.shape == (len(SHIFTS) + 2, NTURNS)
 
 
+def test_sync_tbt_shared_bunches_and_plane_bpms(tmp_path):
+    # Both bunches are the same object, and a BPM not in the optics is only in Y
+    original = simulated_measurement(tmp_path, "HER")
+    bunch = original.matrices[0]
+    bunch.X = bunch.X.drop(index="MISSING")
+    original.matrices = [bunch, bunch]
+    synced = resync.sync_tbt(original, tmp_path, "HER", "XY")
+
+    kept_turns = np.arange(2, NTURNS - 2)
+    for matrices in synced.matrices:
+        for plane in "XY":
+            assert "MISSING" not in matrices[plane].index
+            assert (matrices[plane].to_numpy() == kept_turns).all()
+
+
 @pytest.mark.parametrize("kicked", PLANES)
 def test_sync_tbt_default_plane(tmp_path, kicked):
     # Only the error bars tell the planes apart
