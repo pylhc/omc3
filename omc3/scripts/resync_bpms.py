@@ -1,17 +1,17 @@
 """
-SuperKEKB BPM Synchronization
------------------------------
+BPM Turn Resynchronization
+--------------------------
 
-This script resyncs the BPMs from the `LER` and `HER` rings of `SuperKEKB`.
-Those BPMs are often not aligned time-wise and the values can be off by a few turns.
+This script resyncs BPMs that are not aligned time-wise, whose values can be off by a few turns.
+It has been tested on the `LER` and `HER` rings of `SuperKEKB`.
 The resynchronization is done by looking up the phase advance of each BPM to retrieve the turn
 offset: a BPM `n` turns off reads a total phase `n * (1 - Q)` (modulo 1) away from the model.
 This requires a frequency and an optics analysis of the unsynchronized turn by turn data.
 
 Offsets of up to two turns are fitted. With a tune close to 0.5, offsets `n` and `n +/- 2` are
-only `|2Q mod 1|` apart in phase (0.06 for the HER at Qx = 0.53), so a BPM is only shifted when
-its phase is more than `tolerance` away from the model and a turn offset explains it better, to
-within twice that. BPMs that no offset explains are left as they are, with a warning.
+only `|2Q mod 1|` apart in phase (0.06 for the SuperKEKB HER at Qx = 0.53), so a BPM is only
+shifted when its phase is more than `tolerance` away from the model and a turn offset explains it
+better, to within twice that. BPMs that no offset explains are left as they are, with a warning.
 Running the script a second time on its own output is not a no-op for BPMs with genuine phase
 errors close to `tolerance`: run it once, on the raw data.
 
@@ -50,13 +50,13 @@ Arguments:
 
     flags: **['--output_file']**
 
-- **ring** *(str)*:
+- **beam_direction** *(int)*:
 
-    Ring name, either `LER` or `HER`.
+    Direction of the beam, `1` or `-1`, as `beam_direction` of the omc3 accelerators.
 
-    flags: **['--ring']**
+    flags: **['--beam_direction']**
 
-    choices: ``('LER', 'HER')``
+    choices: ``(1, -1)``
 
 *--Optional--*
 
@@ -100,7 +100,7 @@ from __future__ import annotations
 from copy import deepcopy
 from itertools import permutations
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import tfs
@@ -130,9 +130,6 @@ if TYPE_CHECKING:
 LOGGER: Logger = logging_tools.get_logger(__name__)
 
 # ----- Some very specific constants -----
-
-# Available rings
-RINGS: Final[set[Literal["LER", "HER"]]] = {"LER", "HER"}
 
 # Phase file containing the phase advance of the BPMs
 PHASE_FILE: Final[str] = (
@@ -175,11 +172,11 @@ def _get_params() -> dict:
             "help": "Output file path where to write the turn by turn data. The directory will be"
             "created if necessary.",
         },
-        ring={
-            "type": str,
+        beam_direction={
+            "type": int,
             "required": True,
-            "choices": RINGS,
-            "help": (f"Ring name, from {RINGS}"),
+            "choices": [1, -1],
+            "help": "Direction of the beam, as `beam_direction` of the omc3 accelerators.",
         },
         tbt_datatype={
             "type": str,
@@ -253,7 +250,7 @@ def kicked_plane(optics_dir: Path) -> str:
 def sync_tbt(
     original_tbt: tbt.TbtData,
     optics_dir: Path,
-    ring: str,
+    beam_direction: int,
     planes: str | None = None,
     tolerance: float = DEFAULT_TOLERANCE,
 ) -> tbt.TbtData:
@@ -261,7 +258,7 @@ def sync_tbt(
     Args:
         original_tbt (tbt.TbtData): Original turn by turn data to be synchronized.
         optics_dir (Path): Original optics directory containing the phase advance files.
-        ring (str): Ring name, either `LER` or `HER`.
+        beam_direction (int): Direction of the beam, `1` or `-1`.
         planes (str): Planes to look at in the given order, the first one decides for the BPMs
             present in several. Defaults to the kicked plane only, see :func:`kicked_plane`.
         tolerance (float): Phase tolerance in units of 2pi, see :func:`turn_offsets`.
@@ -269,8 +266,8 @@ def sync_tbt(
         tbt.TbtData: Resynchronized turn by turn data, cropped to the turns all BPMs have, for
         all bunches.
     """
-    # HER and LER are in opposite direction for the phase
-    ring_dir = 1 if ring == "HER" else -1
+    # The offsets read from the phase are against the beam direction, as tested on SuperKEKB
+    sign = -beam_direction
 
     planes = planes or kicked_plane(optics_dir)
 
@@ -291,7 +288,7 @@ def sync_tbt(
         for bpm, error, offset, bad in zip(phase_df[NAME], dphase, offsets, unexplained):
             if bpm in shifts:
                 continue
-            shifts[bpm] = int(offset) * ring_dir
+            shifts[bpm] = int(offset) * sign
             if bad:
                 LOGGER.warning(
                     f"  {bpm:15s} -> no turn offset explains its phase error of {error:.3f}, "
@@ -363,7 +360,9 @@ def main(opt):
 
     # Synchronise TbT
     LOGGER.info(f"Resynchronizing {opt.optics_dir.name}...")
-    synced_tbt = sync_tbt(original_tbt, opt.optics_dir, opt.ring, opt.planes, opt.tolerance)
+    synced_tbt = sync_tbt(
+        original_tbt, opt.optics_dir, opt.beam_direction, opt.planes, opt.tolerance
+    )
 
     # Save the resynced turn by turn data
     opt.output_file.parent.mkdir(exist_ok=True, parents=True)

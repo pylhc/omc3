@@ -17,20 +17,19 @@ from omc3.scripts import resync_bpms as resync
 INPUTS_DIR = Path(__file__).parent.parent / "inputs" / "bpm_resync"
 OPTICS_DIR = Path(__file__).parent.parent / "inputs" / "bpm_resync"
 
-# Simulated measurement: tunes close to the HER's, and how many turns each BPM is off
+# Simulated measurement: tunes close to SuperKEKB HER's, and how many turns each BPM is off
 QX, QY = 0.532, 0.6
 SHIFTS = [0, 1, -1, 2, -2]
 NTURNS = 20
 
 
-def simulated_measurement(optics_dir: Path, ring: str) -> tbt.TbtData:
+def simulated_measurement(optics_dir: Path, beam_direction: int) -> tbt.TbtData:
     """Turn by turn data of two bunches where each BPM reads its turn number, off by its `SHIFTS`,
     and the matching phase files. `NOISY` has a phase no offset explains, `MISSING` is not in the
     optics, and the last BPM of `SHIFTS` is only in the Y plane."""
     names = [f"BPM{i}" for i in range(len(SHIFTS))]
-    ring_dir = 1 if ring == "HER" else -1
     for plane, tune, bpms in (("X", QX, names[:-1]), ("Y", QY, names)):
-        dphase = ang_interval_check(np.array(SHIFTS) * ring_dir * (1 - tune))
+        dphase = ang_interval_check(np.array(SHIFTS) * -beam_direction * (1 - tune))
         optics = tfs.TfsDataFrame(
             {NAME: [*bpms, "NOISY"], f"{DELTA}{PHASE}{plane}": [*dphase[: len(bpms)], 0.25]},
             headers={f"{TUNE}{PLANE_TO_NUM[plane]}": tune},
@@ -112,10 +111,10 @@ def test_turn_offsets_tolerance():
     assert unexplained.tolist() == [True, False]
 
 
-@pytest.mark.parametrize("ring", ["HER", "LER"])
-def test_sync_tbt(tmp_path, caplog, ring):
-    original = simulated_measurement(tmp_path, ring)
-    synced = resync.sync_tbt(original, tmp_path, ring, "XY")
+@pytest.mark.parametrize("beam_direction", [1, -1])
+def test_sync_tbt(tmp_path, caplog, beam_direction):
+    original = simulated_measurement(tmp_path, beam_direction)
+    synced = resync.sync_tbt(original, tmp_path, beam_direction, "XY")
 
     kept_turns = np.arange(2, NTURNS - 2)  # 2 turns lost each way
     assert synced.nturns == len(kept_turns)
@@ -134,11 +133,11 @@ def test_sync_tbt(tmp_path, caplog, ring):
 
 def test_sync_tbt_shared_bunches_and_plane_bpms(tmp_path):
     # Both bunches are the same object, and a BPM not in the optics is only in Y
-    original = simulated_measurement(tmp_path, "HER")
+    original = simulated_measurement(tmp_path, -1)
     bunch = original.matrices[0]
     bunch.X = bunch.X.drop(index="MISSING")
     original.matrices = [bunch, bunch]
-    synced = resync.sync_tbt(original, tmp_path, "HER", "XY")
+    synced = resync.sync_tbt(original, tmp_path, -1, "XY")
 
     kept_turns = np.arange(2, NTURNS - 2)
     for matrices in synced.matrices:
@@ -157,42 +156,46 @@ def test_sync_tbt_default_plane(tmp_path, kicked):
         tfs.write(tmp_path / phase_file, optics)
 
     original = tbt.read(INPUTS_DIR / "unsynced.sdds")
-    default = resync.sync_tbt(original, tmp_path, "HER").matrices[0]
-    explicit = resync.sync_tbt(original, OPTICS_DIR, "HER", kicked).matrices[0]
+    default = resync.sync_tbt(original, tmp_path, -1).matrices[0]
+    explicit = resync.sync_tbt(original, OPTICS_DIR, -1, kicked).matrices[0]
     for plane in PLANES:
         assert default[plane].equals(explicit[plane])
 
 
 def test_sync_tbt_tolerance_above_two_turn_step(tmp_path, caplog):
-    original = simulated_measurement(tmp_path, "HER")
-    resync.sync_tbt(original, tmp_path, "HER", "X", tolerance=0.1)
+    original = simulated_measurement(tmp_path, -1)
+    resync.sync_tbt(original, tmp_path, -1, "X", tolerance=0.1)
     assert "above the two-turn step" in caplog.text
 
 
 def test_bad_arg_input_type(tmp_path):
     with pytest.raises(ArgumentError) as e:
-        resync.main(input=42, optics_dir=OPTICS_DIR, output_file=tmp_path / "wat", ring="HER")
+        resync.main(
+            input=42, optics_dir=OPTICS_DIR, output_file=tmp_path / "wat", beam_direction=-1
+        )
     assert "input must be" in str(e.value)
 
 
 def test_bad_arg_optics_type():
     with pytest.raises(ArgumentError) as e:
-        resync.main(input=Path("yeah ok"), optics_dir=42, output_file="yay", ring="HER")
+        resync.main(input=Path("yeah ok"), optics_dir=42, output_file="yay", beam_direction=-1)
     assert "optics_dir' is not of type Path" in str(e.value)
 
 
 def test_bad_arg_output_file_type():
     with pytest.raises(ArgumentError) as e:
-        resync.main(input=Path("yeah ok"), optics_dir=Path("yay"), output_file=42, ring="HER")
+        resync.main(
+            input=Path("yeah ok"), optics_dir=Path("yay"), output_file=42, beam_direction=-1
+        )
     assert "output_file' is not of type Path" in str(e.value)
 
 
-def test_bad_arg_ring():
+def test_bad_arg_beam_direction():
     with pytest.raises(ArgumentError) as e:
         resync.main(
-            input="yeah ok", optics_dir=Path("yay"), output_file=Path("wat"), ring="MOON_COLLIDER"
+            input="yeah ok", optics_dir=Path("yay"), output_file=Path("wat"), beam_direction=2
         )
-    assert "ring' needs to be one of" in str(e.value)
+    assert "beam_direction' needs to be one of" in str(e.value)
 
 
 def test_bad_arg_tbt_datatype():
@@ -201,7 +204,7 @@ def test_bad_arg_tbt_datatype():
             input="yeah ok",
             optics_dir=Path("yay"),
             output_file=Path("wat"),
-            ring="HER",
+            beam_direction=-1,
             tbt_datatype="quantum_sdds",
         )
     assert "tbt_datatype' needs to be one of" in str(e.value)
@@ -216,7 +219,7 @@ def test_resync(tmp_path):
         input=INPUTS_DIR / "unsynced.sdds",
         optics_dir=OPTICS_DIR,
         output_file=tmp_path / "output.sdds",
-        ring="HER",
+        beam_direction=-1,
     )
     assert_synced(tmp_path / "output.sdds", tmp_path / "synced", planes="y")
 
@@ -226,7 +229,7 @@ def test_resync_tbt_data_input(tmp_path):
         input=tbt.read(INPUTS_DIR / "unsynced.sdds"),
         optics_dir=OPTICS_DIR,
         output_file=tmp_path / "output.sdds",
-        ring="HER",
+        beam_direction=-1,
         planes="YX",
     )
     assert_synced(tmp_path / "output.sdds", tmp_path / "synced")
@@ -240,7 +243,7 @@ def test_overwrite_ok(tmp_path):
         input=INPUTS_DIR / "unsynced.sdds",
         optics_dir=OPTICS_DIR,
         output_file=tmp_path / "output.sdds",
-        ring="HER",
+        beam_direction=-1,
         planes="YX",
         overwrite=True,
     )
@@ -256,7 +259,7 @@ def test_overwrite_raise(tmp_path):
             input=INPUTS_DIR / "unsynced.sdds",
             optics_dir=OPTICS_DIR,
             output_file=tmp_path / "output.sdds",
-            ring="HER",
+            beam_direction=-1,
             overwrite=False,
         )
 
@@ -269,7 +272,7 @@ def test_wrong_plane(tmp_path):
             input=INPUTS_DIR / "unsynced.sdds",
             optics_dir=OPTICS_DIR,
             output_file=tmp_path / "output.sdds",
-            ring="HER",
+            beam_direction=-1,
             planes="W",
         )
 
@@ -282,7 +285,7 @@ def test_resync_planes(tmp_path):
         input=INPUTS_DIR / "unsynced.sdds",
         optics_dir=OPTICS_DIR,
         output_file=tmp_path / "output_X.sdds",
-        ring="HER",
+        beam_direction=-1,
         planes="XY",
     )
 
@@ -290,7 +293,7 @@ def test_resync_planes(tmp_path):
         input=INPUTS_DIR / "unsynced.sdds",
         optics_dir=OPTICS_DIR,
         output_file=tmp_path / "output_Y.sdds",
-        ring="HER",
+        beam_direction=-1,
         planes="YX",
     )
 
