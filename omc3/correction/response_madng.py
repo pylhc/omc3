@@ -262,7 +262,7 @@ local num_k = #knob_list
 local k_ord = 2
 local x0 = MAD.damap { nv = 6, np = num_k, no = {k_ord, k_ord, k_ord, k_ord, 1, 1}, po=1, pn=knob_list}
 for i, knob in ipairs(knob_list) do
-    ! dk[knob] = MADX[knob] + 0 (Converts the knob to a DA variable)
+    -- dk[knob] = MADX[knob] + 0 (Converts the knob to a DA variable)
     MADX[knob] = MADX[knob] + x0[knob]
 end
 
@@ -270,8 +270,8 @@ end
 local observed in MAD.element.flags
 local drift_element in MAD.element
 loaded_sequence:deselect(observed)
-loaded_sequence:select(observed, {pattern=bpm_pattern})  ! Observe all BPMs
-loaded_sequence:select(observed, {pattern="$end"}) ! Also observe END marker for tunes
+loaded_sequence:select(observed, {pattern=bpm_pattern})  -- Observe all BPMs
+loaded_sequence:select(observed, {pattern="$end"}) -- Also observe END marker for tunes
 
 -- Compute twiss with derivatives
 tws, _ = twiss {
@@ -279,7 +279,7 @@ tws, _ = twiss {
     observe=1,
     X0=x0,
     trkopt=opt_list,
-    coupling=true, ! Set to true for betx and bety calculation
+    coupling=true, -- Set to true for betx and bety calculation
 }
 
 local dk = py:recv()
