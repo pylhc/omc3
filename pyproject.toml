@@ -72,7 +72,7 @@ cern = [
   "kerberos >= 1.3.1",  # requires having krb-5config installed on the system
 ]
 madng = [
-  "pymadng >= 0.9.7",  # MAD-NG interface
+  "pymadng >= 1.0.0",  # MAD-NG interface
 ]
 optional = [
   "pymupdf >= 1.22",  # logbook for conversion from pdf to png
