@@ -64,8 +64,8 @@ MADNG_VARMAP: dict[str, str] = {
     "mu2": f"{PHASE_ADV}Y",
     "betx": f"{BETA}X",
     "bety": f"{BETA}Y",
-    "disp1": f"{DISPERSION}X",
-    "disp3": f"{DISPERSION}Y",  # disp3 corresponds to vertical dispersion (dy) in MAD-NG
+    "disp1": f"{DISPERSION}X",  # The use of disp in MAD-NG is because of PTC.
+    "disp3": f"{DISPERSION}Y",  # disp3 corresponds to vertical dispersion (dy) in MAD-NG.
 }
 
 COUPLING_VARMAP: dict[str, str] = {
@@ -262,7 +262,7 @@ local num_k = #knob_list
 local k_ord = 2
 local x0 = MAD.damap { nv = 6, np = num_k, no = {k_ord, k_ord, k_ord, k_ord, 1, 1}, po=1, pn=knob_list}
 for i, knob in ipairs(knob_list) do
-    ! dk[knob] = MADX[knob] + 0 (Converts the knob to a DA variable)
+    -- dk[knob] = MADX[knob] + 0 (Converts the knob to a DA variable)
     MADX[knob] = MADX[knob] + x0[knob]
 end
 
@@ -270,8 +270,8 @@ end
 local observed in MAD.element.flags
 local drift_element in MAD.element
 loaded_sequence:deselect(observed)
-loaded_sequence:select(observed, {pattern=bpm_pattern})  ! Observe all BPMs
-loaded_sequence:select(observed, {pattern="$end"}) ! Also observe END marker for tunes
+loaded_sequence:select(observed, {pattern=bpm_pattern})  -- Observe all BPMs
+loaded_sequence:select(observed, {pattern="$end"}) -- Also observe END marker for tunes
 
 -- Compute twiss with derivatives
 tws, _ = twiss {
@@ -279,7 +279,7 @@ tws, _ = twiss {
     observe=1,
     X0=x0,
     trkopt=opt_list,
-    coupling=true, ! Set to true for betx and bety calculation
+    coupling=true, -- Set to true for betx and bety calculation
 }
 
 local dk = py:recv()
@@ -392,13 +392,6 @@ tws_coupling, _ = twiss {
             index=bpms,
             columns=variables,
         )
-
-    if accel_inst.beam_direction == -1:
-        # Change the sign of the coupling responses for reverse beam direction
-        # In all honesty, I don't know why this has to be done, but it works... (jgray 2026)
-        for coupling_param in COUPLING_VARMAP.values():
-            response_dict[f"{coupling_param}R"] *= -1
-            response_dict[f"{coupling_param}I"] *= -1
 
     # Check for any NaNs in the response matrices
     for key, df in response_dict.items():
