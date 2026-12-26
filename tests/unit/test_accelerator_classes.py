@@ -107,6 +107,17 @@ def test_generic_subclass_patterns(generic_model_dir):
 
 
 @pytest.mark.basic
+def test_generic_subclass_without_regex_parameters(generic_model_dir):
+    class MonitorWithOwnParameters(_MonitorAccelerator):
+        @staticmethod
+        def get_parameters():
+            return Accelerator.get_parameters()
+
+    accel = MonitorWithOwnParameters(model_dir=generic_model_dir)
+    assert accel.model.index.tolist() == ["MON.1"]
+
+
+@pytest.mark.basic
 def test_generic_subclass_mask_override():
     class MonitorWithAlias(_MonitorAccelerator):
         @classmethod

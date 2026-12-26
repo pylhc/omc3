@@ -48,11 +48,12 @@ class Generic(Accelerator):
     def __init__(self, *args, **kwargs) -> None:
         parser = EntryPoint(self.get_parameters(), strict=True)
         opt = parser.parse(*args, **kwargs)
-        arc_regex = opt.bpm_regex if opt.arc_bpm_regex is None else opt.arc_bpm_regex
+        bpm_regex = opt.get("bpm_regex")
+        arc_regex = opt.get("arc_bpm_regex")
         patterns = {
-            AccElementTypes.BPMS: opt.bpm_regex,
-            AccElementTypes.ARC_BPMS: arc_regex,
-            AccElementTypes.MAGNETS: opt.magnet_regex,
+            AccElementTypes.BPMS: bpm_regex,
+            AccElementTypes.ARC_BPMS: bpm_regex if arc_regex is None else arc_regex,
+            AccElementTypes.MAGNETS: opt.get("magnet_regex"),
         }
         overrides = {name: pattern for name, pattern in patterns.items() if pattern is not None}
         for name, pattern in overrides.items():
