@@ -3,9 +3,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from omc3.model import manager
 from omc3.model.accelerators.accelerator import Accelerator, AcceleratorDefinitionError
+from omc3.model.accelerators.generic import Generic
 from omc3.model.accelerators.lhc import Lhc
 from omc3.model.accelerators.skekb import SKekB
+from omc3.model.constants import TWISS_ELEMENTS_DAT
 
 if TYPE_CHECKING:
     from tfs import TfsDataFrame
@@ -41,6 +44,39 @@ def test_skekb():
     # try invalid value
     with pytest.raises(AcceleratorDefinitionError):
         accel.ring = "Beam1"
+
+
+@pytest.mark.basic
+def test_generic_element_patterns():
+    names = ["BPM1", "MON.1", "MON.2", "QUAD"]
+    accel = manager.get_accelerator(
+        accel="generic", bpm_regex=r"^MON\.", arc_bpm_regex=r"^MON\.2$", magnet_regex="^Q"
+    )
+    assert accel.get_element_types_mask(names, ["bpm"]).tolist() == [False, True, True, False]
+    assert accel.get_element_types_mask(names, ["arc_bpm", "magnet"]).tolist() == [
+        False, False, True, True
+    ]
+
+    default = Generic({})
+    assert default.get_element_types_mask(names, ["bpm"]).tolist() == [True, False, False, False]
+    assert default.get_element_types_mask(names, ["magnet"]).all()
+    assert Generic.get_element_types_mask(names, ["bpm"]).tolist() == [True, False, False, False]
+
+
+@pytest.mark.basic
+def test_generic_invalid_regex():
+    with pytest.raises(AcceleratorDefinitionError, match="magnet_regex"):
+        Generic(magnet_regex="[")
+
+
+@pytest.mark.basic
+def test_generic_element_patterns_from_model(tmp_path):
+    (tmp_path / TWISS_ELEMENTS_DAT).write_text(
+        '@ Q1 %le 0.2\n@ Q2 %le 0.3\n* NAME S\n$ %s %le\n"BPM1" 1.0\n"MON.1" 2.0\n'
+    )
+    accel = Generic(["--model_dir", str(tmp_path), "--bpm_regex", r"^MON\."])
+    assert accel.model.index.tolist() == ["MON.1"]
+    assert accel.get_element_types_mask(accel.elements.index, ["arc_bpm"]).tolist() == [False, True]
 
 
 # ---- Helper function -----------------------------------------------------------------------------

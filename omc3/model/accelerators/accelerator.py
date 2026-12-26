@@ -324,13 +324,19 @@ class Accelerator:
         Returns:
             A boolean array of elements of specified kinds.
         """
-        unknown_elements = [ty for ty in types if ty not in cls.RE_DICT]
+        return cls._get_element_types_mask(cls.RE_DICT, list_of_elements, types)
+
+    @staticmethod
+    def _get_element_types_mask(
+        patterns: dict[str, str], list_of_elements: list[str], types: list[str]
+    ) -> np.ndarray:
+        unknown_elements = [ty for ty in types if ty not in patterns]
         if len(unknown_elements):
             raise TypeError(f"Unknown element(s): '{unknown_elements}'")
         series = pd.Series(list_of_elements)
-        mask = series.str.match(cls.RE_DICT[types[0]], case=False)
+        mask = series.str.match(patterns[types[0]], case=False)
         for ty in types[1:]:
-            mask = mask | series.str.match(cls.RE_DICT[ty], case=False)
+            mask = mask | series.str.match(patterns[ty], case=False)
         return mask.to_numpy()
 
     @classmethod
